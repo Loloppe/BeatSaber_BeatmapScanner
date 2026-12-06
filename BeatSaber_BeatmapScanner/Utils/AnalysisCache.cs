@@ -27,7 +27,8 @@ namespace BeatmapScanner.Utils
 	internal static class AnalysisCache
 	{
 		// Bump when the file layout or the meaning of the stored values changes
-		private const int FormatVersion = 1;
+		// 2: discards results that SongCore 3.16's cache could have mixed up between difficulties
+		private const int FormatVersion = 2;
 		private const int MaxMapsInMemory = 50;
 		private const int MaxArrayLength = 1_000_000;
 

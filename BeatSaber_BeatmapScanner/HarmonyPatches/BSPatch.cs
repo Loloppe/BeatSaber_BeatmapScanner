@@ -93,7 +93,7 @@ namespace BeatmapScanner.HarmonyPatches
 					GridViewController.Apply(Data);
 					UICreator.ShowScreens(true);
 
-					if (map.Cacheable && !_restOfMapStarted)
+					if (Settings.Instance.AnalyzeAllDifficulties && map.Cacheable && !_restOfMapStarted)
 					{
 						_restOfMapStarted = true;
 						AnalyzeRestOfMap(map, beatmapKey, _mapCts.Token);
@@ -219,8 +219,10 @@ namespace BeatmapScanner.HarmonyPatches
 				return null;
 			}
 			var infoData = saveData.customLevelFolderInfo.levelInfoJsonString;
+			EnsureSafeToRead(map, beatmapKey);
 			var lightData = await beatmapData.beatmapLevelData.GetLightshowStringAsync(beatmapKey);
 			token.ThrowIfCancellationRequested();
+			EnsureSafeToRead(map, beatmapKey);
 			var beatData = await beatmapData.beatmapLevelData.GetBeatmapStringAsync(beatmapKey);
 			token.ThrowIfCancellationRequested();
 			var audio = await beatmapData.beatmapLevelData.GetAudioDataStringAsync();
@@ -274,6 +276,16 @@ namespace BeatmapScanner.HarmonyPatches
 				}
 			}
 			return result;
+		}
+
+		/// <summary>
+		/// SongCore 3.16 caches beatmap/lightshow JSON under the selected difficulty no matter which difficulty was read,
+		/// so reading any other difficulty can make the game play the wrong one. Unless the user opted into analyzing all
+		/// difficulties, abandon the analysis if the selection changed (the next selection of this difficulty restarts it).
+		/// </summary>
+		private static void EnsureSafeToRead(MapRequest map, BeatmapKey beatmapKey)
+		{
+			if (!Settings.Instance.AnalyzeAllDifficulties && map.View.beatmapKey != beatmapKey) throw new OperationCanceledException();
 		}
 
 		private static float GetTimescale(GameplayModifiers.SongSpeed songSpeed) => songSpeed switch

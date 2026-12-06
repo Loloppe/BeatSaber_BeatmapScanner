@@ -12,6 +12,8 @@ namespace BeatmapScanner
     {
         public static Settings Instance;
         public virtual bool Enabled { get; set; } = true;
+        // Off by default: SongCore 3.16's beatmap cache isn't keyed by difficulty, so reading other difficulties can make the game load the wrong one
+        public virtual bool AnalyzeAllDifficulties { get; set; } = false;
         public virtual bool AllowMoving { get; set; } = true;
         public virtual bool ShowDataScreen { get; set; } = true;
         public virtual bool ShowPassGraph { get; set; } = true;

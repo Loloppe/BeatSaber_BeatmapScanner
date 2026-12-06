@@ -1,5 +1,7 @@
 ﻿<settings-container>
 	    <checkbox-setting apply-on-change="true" value="Enabled" text="Enable"/>
+		<checkbox-setting apply-on-change="true" value="AnalyzeAllDifficulties" text="Analyze All Difficulties"
+						  hover-hint="Analyze the map's other difficulties in the background. Can make the game load the wrong difficulty with SongCore 3.16."/>
 		<checkbox-setting apply-on-change="true" value="AllowMoving" text="Allow Moving"/>
 		<checkbox-setting apply-on-change="true" value="ShowDataScreen" text="Show Data Screen"/>
 		<checkbox-setting apply-on-change="true" value="ShowPassGraph" text="Show Pass Graph"/>
