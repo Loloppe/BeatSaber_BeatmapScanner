@@ -86,7 +86,7 @@ namespace BeatmapScanner.HarmonyPatches
 					// SS and BL star rating, always read live since they change when maps get (un)ranked
 					if (hash != null && SongDetailsUtil.songDetails.instance.songs.FindByHash(hash, out var song))
 					{
-						song.GetDifficulty(out var difficulty, (MapDifficulty)beatmapKey.difficulty, beatmapKey.beatmapCharacteristic.serializedName);
+						song.GetDifficulty(out var difficulty, (MapDifficulty)beatmapKey.difficulty, beatmapKey.characteristic.SerializedName());
 						Data[GridViewController.SS] = Math.Round(difficulty.stars, 2);
 						Data[GridViewController.BL] = Math.Round(difficulty.starsBeatleader, 2);
 					}
@@ -152,13 +152,15 @@ namespace BeatmapScanner.HarmonyPatches
 		/// <summary>Analyzes the map's other difficulties one at a time in the background, starting with the selected characteristic.</summary>
 		private static async void AnalyzeRestOfMap(MapRequest map, BeatmapKey selected, CancellationToken mapToken)
 		{
-			var keys = map.Level.GetCharacteristics()
-				.OrderBy(c => c == selected.beatmapCharacteristic ? 0 : 1)
-				.SelectMany(c => map.Level.GetDifficulties(c).Select(d => new BeatmapKey(map.Level.levelID, c, d)))
-				.Where(k => k.beatmapCharacteristic != selected.beatmapCharacteristic || k.difficulty != selected.difficulty)
+			var keys = map.Level.GetCharacteristics(selected.gameplayType)
+				.OrderBy(c => c == selected.characteristic ? 0 : 1)
+				.SelectMany(c => map.Level.GetDifficulties(selected.gameplayType, c)
+				.Select(d => new BeatmapKey(map.Level.levelID, selected.gameplayType, c, d)))
+				.Where(k => k != selected)
 				.ToList();
 
-			foreach (var key in keys)
+
+            foreach (var key in keys)
 			{
 				try
 				{
@@ -178,7 +180,7 @@ namespace BeatmapScanner.HarmonyPatches
 				}
 				catch (Exception ex)
 				{
-					Plugin.Log.Error($"Error during background analysis of {key.beatmapCharacteristic.serializedName} {key.difficulty}: {ex}");
+					Plugin.Log.Error($"Error during background analysis of {key.characteristic.SerializedName()} {key.difficulty}: {ex}");
 				}
 			}
 		}
@@ -201,15 +203,15 @@ namespace BeatmapScanner.HarmonyPatches
 		}
 
 		private static string MakeCacheKey(BeatmapKey beatmapKey, GameplayModifiers.SongSpeed songSpeed) =>
-			AnalysisCache.MakeKey(beatmapKey.beatmapCharacteristic.serializedName, beatmapKey.difficulty.ToString(), songSpeed);
+			AnalysisCache.MakeKey(beatmapKey.characteristic.SerializedName(), beatmapKey.difficulty.ToString(), songSpeed);
 
 		/// <summary>Loads, parses and analyzes the difficulty. Returns null (after logging) if any step fails.</summary>
 		private static async Task<AnalysisResult> AnalyzeAsync(MapRequest map, BeatmapKey beatmapKey, CancellationToken token)
 		{
 			var beatmapLevel = map.Level;
-			var characteristic = beatmapKey.beatmapCharacteristic.serializedName;
-			var difficultyName = beatmapKey.difficulty.ToString();
-			var info = beatmapLevel.GetDifficultyBeatmapData(beatmapKey.beatmapCharacteristic, beatmapKey.difficulty);
+			var characteristic = beatmapKey.characteristic.SerializedName();
+            var difficultyName = beatmapKey.difficulty.ToString();
+			var info = beatmapLevel.GetDifficultyBeatmapData(beatmapKey.gameplayType, beatmapKey.characteristic, beatmapKey.difficulty);
 			var beatmapData = await map.View._beatmapLevelsModel.LoadBeatmapLevelDataAsync(beatmapLevel.levelID, BeatmapLevelDataVersion.Original, token);
 			token.ThrowIfCancellationRequested();
 			// BeatLeader-Parser
@@ -219,10 +221,8 @@ namespace BeatmapScanner.HarmonyPatches
 				return null;
 			}
 			var infoData = saveData.customLevelFolderInfo.levelInfoJsonString;
-			EnsureSafeToRead(map, beatmapKey);
 			var lightData = await beatmapData.beatmapLevelData.GetLightshowStringAsync(beatmapKey);
 			token.ThrowIfCancellationRequested();
-			EnsureSafeToRead(map, beatmapKey);
 			var beatData = await beatmapData.beatmapLevelData.GetBeatmapStringAsync(beatmapKey);
 			token.ThrowIfCancellationRequested();
 			var audio = await beatmapData.beatmapLevelData.GetAudioDataStringAsync();
@@ -243,10 +243,11 @@ namespace BeatmapScanner.HarmonyPatches
 				Techs = [],
 			};
 			if (singleDiff.Arcs.Count > 0 || singleDiff.Chains.Count > 0) result.Values[GridViewController.V3] = 1;
-			if (singleDiff.Notes.Count == 0 || beatmapLevel.beatsPerMinute <= 0 || info.noteJumpMovementSpeed == 0) return result;
+            // The analyzer doesn't rate difficulties with fewer than 20 notes
+            if (singleDiff.Notes.Count < 20 || beatmapLevel.beatsPerMinute <= 0 || info.noteJumpMovementSpeed == 0) return result;
 
-			// BeatLeader-Analyzer pass and tech rating
-			float timescale = GetTimescale(map.SongSpeed);
+            // BeatLeader-Analyzer pass and tech rating
+            float timescale = GetTimescale(map.SongSpeed);
 			Ratings ratings = await Task.Run(() => Analyzer.GetRating(singleDiff, characteristic, difficultyName, beatmapLevel.beatsPerMinute, timescale), token);
 			token.ThrowIfCancellationRequested();
 			if (ratings == null)
@@ -276,16 +277,6 @@ namespace BeatmapScanner.HarmonyPatches
 				}
 			}
 			return result;
-		}
-
-		/// <summary>
-		/// SongCore 3.16 caches beatmap/lightshow JSON under the selected difficulty no matter which difficulty was read,
-		/// so reading any other difficulty can make the game play the wrong one. Unless the user opted into analyzing all
-		/// difficulties, abandon the analysis if the selection changed (the next selection of this difficulty restarts it).
-		/// </summary>
-		private static void EnsureSafeToRead(MapRequest map, BeatmapKey beatmapKey)
-		{
-			if (!Settings.Instance.AnalyzeAllDifficulties && map.View.beatmapKey != beatmapKey) throw new OperationCanceledException();
 		}
 
 		private static float GetTimescale(GameplayModifiers.SongSpeed songSpeed) => songSpeed switch
